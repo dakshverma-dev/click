@@ -1183,6 +1183,18 @@ def test_missing_envvar(runner):
     assert "Error: Missing option '--foo'." in result.output
 
 
+@pytest.mark.parametrize("value", [None, "invalid"])
+def test_auto_envvar_error_hint(runner, value):
+    option = click.Option(["--http-port"], type=int, show_envvar=True, required=True)
+    cli = click.Command("cli", params=[option])
+    result = runner.invoke(
+        cli, auto_envvar_prefix="TEST", env={"TEST_HTTP_PORT": value}
+    )
+
+    assert result.exit_code == 2
+    assert "'--http-port' (env var: 'TEST_HTTP_PORT')" in result.output
+
+
 @pytest.mark.parametrize(
     ("envvar", "expected"),
     [

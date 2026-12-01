@@ -3054,7 +3054,9 @@ class Option(Parameter):
         For single option boolean flags, the default remains hidden if
         its value is ``False``.
     :param show_envvar: Controls if an environment variable should be
-        shown on the help page and error messages.
+        shown on the help page and in error messages. If no explicit
+        variable is configured, this shows the automatic variable from
+        :attr:`Context.auto_envvar_prefix` when enabled.
         Normally, environment variables are not shown.
     :param prompt: If set to ``True`` or a non empty string then the
         user will be prompted for input. If set to ``True`` the prompt
@@ -3405,12 +3407,19 @@ class Option(Parameter):
 
     def get_error_hint(self, ctx: Context | None) -> str:
         result = super().get_error_hint(ctx)
-        if self.show_envvar and self.envvar:
-            envvars = [self.envvar] if isinstance(self.envvar, str) else self.envvar
+
+        if not self.show_envvar:
+            return result
+
+        envvar = self.envvar or self._get_auto_envvar_name(ctx)
+
+        if envvar:
+            envvars = [envvar] if isinstance(envvar, str) else envvar
             # An environment variable is allowed to feature a space or a comma on all
             # platforms, hence the quotes around each.
             var_str = ", ".join(f"'{var}'" for var in envvars)
             result += f" (env var: {var_str})"
+
         return result
 
     def _check_name_is_normalized(self, name: str, decls: cabc.Sequence[str]) -> None:
@@ -3602,14 +3611,7 @@ class Option(Parameter):
         extra: types.OptionHelpExtra = {}
 
         if self.show_envvar:
-            envvar = self.envvar
-
-            if not envvar and (
-                self.allow_from_autoenv
-                and ctx.auto_envvar_prefix is not None
-                and self.name
-            ):
-                envvar = f"{ctx.auto_envvar_prefix}_{self.name.upper()}"
+            envvar = self.envvar or self._get_auto_envvar_name(ctx)
 
             if envvar:
                 if isinstance(envvar, str):
@@ -3730,6 +3732,17 @@ class Option(Parameter):
             **prompt_kwargs,
         )
 
+    def _get_auto_envvar_name(self, ctx: Context | None) -> str | None:
+        if (
+            self.allow_from_autoenv
+            and ctx is not None
+            and ctx.auto_envvar_prefix is not None
+            and self.name
+        ):
+            return f"{ctx.auto_envvar_prefix}_{self.name.upper()}"
+
+        return None
+
     def resolve_envvar_value(self, ctx: Context) -> str | None:
         """:class:`Option` resolves its environment variable the same way as
         :func:`Parameter.resolve_envvar_value`, but it also supports
@@ -3745,8 +3758,9 @@ class Option(Parameter):
         if rv is not None:
             return rv
 
-        if self.allow_from_autoenv and ctx.auto_envvar_prefix is not None and self.name:
-            envvar = f"{ctx.auto_envvar_prefix}_{self.name.upper()}"
+        envvar = self._get_auto_envvar_name(ctx)
+
+        if envvar is not None:
             rv = os.environ.get(envvar)
 
             if rv:
